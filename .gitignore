@@ -1,0 +1,95 @@
+# Nix
+.nix-*
+result
+.nix-*
+
+# Flutter
+.dart_tool/
+.ios/
+.macos/
+.linux/
+.windows/
+.web/
+build/
+flutter/.pub-cache/
+flutter/ephemeral/
+*.g.dart
+*.freezed.dart
+*.config.dart
+coverage/
+test/**/coverage/
+**/lib/generated_plugin_registrant.*
+
+# Go
+*.o
+*.out
+*.test
+*.prof
+vendor/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Icon?
+apidoc/
+logs/
+*.log
+
+# Android
+**/android/**/gradle-wrapper.properties
+**/android/gradlew
+**/android/gradlew.bat
+**/android/local.properties
+**/android/.gradle/
+**/android/build/
+**/android/app/build/
+**/android/app/src/main/kotlin/**
+**/android/app/src/main/java/**
+
+# iOS
+**/ios/**/gradle-wrapper.properties
+**/ios/Flutter/ephemeral/
+**/ios/.symlinks/
+**/ios/build/
+**/ios/Pods/
+**/ios/ios/Podfile.lock
+**/ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
+**/ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme
+
+# Linux
+*
+!.gitignore
+!configure.sh
+!flake.lock
+!flake.nix
+!project.toml
+!README*
+!backend/
+!frontend/
+
+# Backend Go específico
+backend/main.go
+backend/go.mod
+backend/go.sum
+
+# Frontend Flutter específico
+frontend/pubspec.yaml
+frontend/pubspec.lock
+frontend/README.md
+frontend/lib/
+frontend/test/
+frontend/assets/
+frontend/web/
+frontend/android/
+frontend/ios/
+frontend/linux/
+frontend/macos/
+frontend/windows/

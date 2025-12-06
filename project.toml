@@ -1,0 +1,11 @@
+[app]
+name = "flutter_app"
+id = "com.example.app"
+
+[backend]
+name = "server"
+version = "0.1.0"
+
+[frontend]
+name = "flutter_app"
+version = "0.1.0"
