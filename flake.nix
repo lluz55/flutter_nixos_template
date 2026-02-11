@@ -1,5 +1,5 @@
 {
-  description = "Template de Desenvolvimento Fullstack (Flutter + Go + Postgres)";
+  description = "Template Fullstack (Flutter + Go + Postgres) com Ambiente Android Corrigido";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -17,31 +17,27 @@
           };
         };
 
-        # --- Configurações do Projeto ---
+        # --- Configurações de Versão e Pacotes ---
         backendSrc = ./backend;
         frontendSrc = ./frontend;
+        javaPackage = pkgs.jdk17;
         
-        goPackage = pkgs.go;
-        flutterPackage = pkgs.flutter;
-        # Java 17 é o padrão recomendado para Flutter/Gradle atual
-        javaPackage = pkgs.jdk17; 
+        # Versões específicas para manter compatibilidade com o segundo template
+        ndkVersion = "27.0.12077973";
+        cmakeVersion = "3.22.1";
 
-        # --- CONFIGURAÇÃO CENTRALIZADA DO ANDROID ---
-        # You can adjust these versions as needed based on your project's requirements
+        # --- CONFIGURAÇÃO DO ANDROID SDK ---
         androidComposition = pkgs.androidenv.composeAndroidPackages {
-          cmdLineToolsVersion = "latest"; # Or a specific version like "8.0"
-          platformToolsVersion = "latest"; # Or a specific version like "34.0.4"
-          buildToolsVersions = [ "30.0.3" "33.0.2" "34.0.0" "35.0.0" "28.0.3" ]; # Adding 28.0.3 and 35.0.0 for compatibility
-          platformVersions = [ "28" "31" "33" "34" "36" ]; # Common Android API levels including 36
-          abiVersions = [ "x86_64" "arm64-v8a" ]; # For emulator and physical devices
+          cmdLineToolsVersion = "11.0";
+          platformToolsVersion = "35.0.2";
+          buildToolsVersions = [ "35.0.0" "34.0.0" "30.0.3" ];
+          platformVersions = [ "35" "34" "33" ];
+          abiVersions = [ "arm64-v8a" "x86_64" ];
           includeNDK = true;
-          ndkVersion = "28.2.13676358"; # Using the specific version mentioned in the error
-          includeSystemImages = true; # Needed for emulator
-          systemImageTypes = [ "google_apis" "google_apis_playstore" ];
-          includeEmulator = true;
-          useGoogleAPIs = true;
-          includeCmake = true; # Include CMake for native builds
-          cmakeVersions = [ "3.22.1" ]; # Specific version needed by Flutter
+          ndkVersions = [ ndkVersion ];
+          includeCmake = true;
+          cmakeVersions = [ cmakeVersion ];
+          includeEmulator = false; # Mude para true se precisar de emulador local
           extraLicenses = [
             "android-googletv-license"
             "android-sdk-arm-dbt-license"
@@ -56,7 +52,23 @@
 
         androidSdk = androidComposition.androidsdk;
 
-        # --- 1. Pacote: Servidor Go ---
+        # Patch para o Flutter encontrar o cmdline-tools (espera a pasta 'latest')
+        androidSdkPatched = pkgs.symlinkJoin {
+          name = "android-sdk-patched";
+          paths = [ androidSdk ];
+          postBuild = ''
+            if [ -d "$out/libexec/android-sdk/cmdline-tools/11.0" ]; then
+              ln -s "$out/libexec/android-sdk/cmdline-tools/11.0" \
+                    "$out/libexec/android-sdk/cmdline-tools/latest"
+            fi
+          '';
+        };
+
+        androidSdkPath = "${androidSdkPatched}/libexec/android-sdk";
+        androidNdkPath = "${androidSdkPath}/ndk/${ndkVersion}";
+        androidCmakePath = "${androidSdkPath}/cmake/${cmakeVersion}";
+
+        # --- Pacotes (Back/Front) ---
         server = pkgs.buildGoModule {
           pname = "server";
           version = "0.1.0";
@@ -64,153 +76,86 @@
           vendorHash = null; 
         };
 
-        # --- 2. Pacote: Build Flutter Linux ---
-        build_linux = pkgs.flutter.buildFlutterApplication {
-          pname = "flutter-app-linux";
-          version = "0.1.0";
-          src = frontendSrc;
-          autoPubspecLock = ./frontend/pubspec.lock;
-          autoPatchelfHook = pkgs.autoPatchelfHook;
-          buildInputs = with pkgs; [ gtk3 pkg-config pcre2 libepoxy ];
-        };
-
-        # --- 3. Pacote: Build Flutter Web ---
-        build_web = pkgs.flutter.buildFlutterApplication {
-          pname = "flutter-app-web";
-          version = "0.1.0";
-          src = frontendSrc;
-          autoPubspecLock = ./frontend/pubspec.lock;
-          target = "web";
-          buildInputs = [ flutterPackage ];
-          flutter = flutterPackage;
-        };
-
-        # --- Scripts de Execução ---
-
+        # --- Scripts de Utilidade ---
         runDbScript = pkgs.writeShellScriptBin "run-db" ''
           export PGDATA=$PWD/.nix-pgdata
           export PGSOCKET=$PWD/.nix-pgsocket
           mkdir -p $PGSOCKET
           if [ ! -d "$PGDATA" ]; then
-            echo "Inicializando DB..."
             ${pkgs.postgresql}/bin/initdb -D $PGDATA --no-locale --encoding=UTF8
           fi
-          echo "Iniciando PostgreSQL..."
           ${pkgs.postgresql}/bin/postgres -D $PGDATA -k $PGSOCKET
         '';
 
-        runServerDbScript = pkgs.writeShellScriptBin "run-server-db" ''
-          trap 'kill $(jobs -p)' EXIT
-          ${runDbScript}/bin/run-db &
-          DB_PID=$!
-          sleep 3
-          echo "Iniciando Go Server..."
-          export DB_SOCKET_DIR=$PWD/.nix-pgsocket
-          ${server}/bin/server &
-          wait
-        '';
-
-        # --- SCRIPT DE BUILD ANDROID (CORRIGIDO) ---
-        # Este script é um wrapper puro que configura o ambiente e roda o comando impuro
         buildAndroidScript = pkgs.writeShellScriptBin "build-android" ''
-          # Configurar ambiente com as dependências necessárias
-          export ANDROID_HOME="${androidSdk}/libexec/android-sdk"
-          export ANDROID_SDK_ROOT="${androidSdk}/libexec/android-sdk"
+          export ANDROID_HOME="${androidSdkPath}"
           export JAVA_HOME="${javaPackage}"
-          export PATH="${flutterPackage}/bin:$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools"
-          
-          echo "Configurando ambiente Android..."
+          export PATH="${pkgs.flutter}/bin:$PATH:$ANDROID_HOME/platform-tools"
           cd frontend
-          
-          # Limpeza opcional para evitar erros de cache do Gradle antigo
-          # flutter clean
-
-          echo "Iniciando Build APK..."
-          # Builds Android exigem internet para baixar dependências do Gradle (Maven)
           flutter build apk --release
-          
-          echo "Build finalizada. APK em: frontend/build/app/outputs/flutter-apk/"
         '';
 
-        # --- Script para rodar o app Flutter Linux ---
-        runFlutterLinuxApp = pkgs.writeShellScriptBin "run-flutter-app-linux" ''
-          # Executa o aplicativo Flutter Linux construído.
-          # O Nix constrói o app em um ambiente FHS, o executável está dentro do '/bin'.
-          exec "${build_linux}/bin/app" "$@"
-        '';
-
-      in
-      {
-        # --- Nix Develop ---
+      in {
         devShells.default = pkgs.mkShell {
-          
+          name = "fullstack-dev-shell";
+
           buildInputs = with pkgs; [
             # Backend
-            goPackage gopls go-tools postgresql
-            
-            # Frontend
-            flutterPackage javaPackage cmake ninja pkg-config gtk3
-            
-            # Android
-            androidSdk
-            
+            go gopls postgresql
+            # Android/Flutter
+            flutter javaPackage androidSdkPatched chromium
+            # Linux Build Deps
+            cmake ninja pkg-config gtk3 pcre2 libepoxy xorg.libX11
             # Utils
-            jq
-
+            jq git curl
           ];
 
           shellHook = ''
-            echo "🛠️  Ambiente Fullstack Carregado!"
-            echo "📱 Flutter: $(flutter --version | head -n 1)"
-            echo "🤖 Android SDK: Configurado via Nix"
+            echo "🛠️ Ambiente Fullstack Carregado!"
             
-            export ANDROID_HOME="${androidSdk}/libexec/android-sdk"
-            export ANDROID_SDK_ROOT="${androidSdk}/libexec/android-sdk"
+            # Variáveis Android
+            export ANDROID_HOME="${androidSdkPath}"
+            export ANDROID_SDK_ROOT="$ANDROID_HOME"
+            export ANDROID_NDK_HOME="${androidNdkPath}"
+            export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+            export ANDROID_CMAKE_HOME="${androidCmakePath}"
             export JAVA_HOME="${javaPackage}"
-            export PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
+            
+            # PATH
+            export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 
-            # Optional: Fix for Gradle AAPT2 issue, adjust build tools version if needed
-            # This specific path (34.0.0) might need to be updated if you change buildToolsVersions above.
-            export GRADLE_OPTS="-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdk}/libexec/android-sdk/build-tools/34.0.0/aapt2"
+            # Suporte para binários Android no NixOS (NIX_LD)
+            export NIX_LD="${pkgs.stdenv.cc.bintools.dynamicLinker}"
+            export NIX_LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc pkgs.zlib pkgs.openssl pkgs.ncurses5 ]}"
 
-            # Configurações Linux
+            # Configurações de Build
             export CHROME_EXECUTABLE="${pkgs.chromium}/bin/chromium"
-            export PKG_CONFIG_PATH="${pkgs.gtk3.dev}/lib/pkgconfig:$PKG_CONFIG_PATH"
+            export GRADLE_OPTS="-Dorg.gradle.project.android.aapt2FromMavenOverride=${androidSdkPath}/build-tools/35.0.0/aapt2"
+
+            # Atualização automática do local.properties do Flutter
+            LOCAL_PROPERTIES="frontend/android/local.properties"
+            if [ -d "frontend/android" ]; then
+              cat > "$LOCAL_PROPERTIES" <<EOF
+sdk.dir=$ANDROID_HOME
+ndk.dir=$ANDROID_NDK_HOME
+cmake.dir=$ANDROID_CMAKE_HOME
+EOF
+              echo "✅ local.properties atualizado."
+            fi
+
+            flutter --version | head -n 1
           '';
         };
 
-        # --- Nix Build ---
         packages = {
+          inherit server;
           default = server;
-          inherit server build_linux build_web;
-          
-          # O script de build android agora é acessível via `nix build .#build_android`
-          # Mas o resultado é o script executável, não o APK (pois o APK precisa de internet)
           build_android = buildAndroidScript;
         };
 
-        # --- Nix Run ---
         apps = {
-          server = flake-utils.lib.mkApp { drv = server; };
           db = flake-utils.lib.mkApp { drv = runDbScript; };
-          server_db = flake-utils.lib.mkApp { drv = runServerDbScript; };
-          
-          # Para rodar o build do Android facilmente: `nix run .#build_android`
           build_android = flake-utils.lib.mkApp { drv = buildAndroidScript; };
-          # Para rodar o build do Linux facilmente: `nix run .#build_linux`
-          build_linux = flake-utils.lib.mkApp { drv = runFlutterLinuxApp; };
-          # Para rodar o build da Web: `nix run .#build_web`
-          build_web = flake-utils.lib.mkApp { drv = pkgs.writeShellScriptBin "build-web-info" ''
-            echo "Flutter web build completed successfully!"
-            echo "Files are located at: frontend/build/web"
-            echo ""
-            echo "To serve the web app locally, you can use:"
-            echo "  cd frontend/build/web && python3 -m http.server 8000"
-            echo "Or with Node.js:"
-            echo "  npx http-server frontend/build/web"
-            echo ""
-            echo "To build for deployment, use: nix build .#build_web"
-          ''; };
         };
       }
     );
